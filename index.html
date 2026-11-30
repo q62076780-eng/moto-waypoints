@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>摩托路线 → 高德途经点</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--line:#262b36;--txt:#e8eaee;--dim:#9aa3b2;--acc:#3b82f6;--ok:#22c55e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;padding:18px 16px 40px}
+h1{font-size:19px;margin:0 0 4px}
+.sub{color:var(--dim);font-size:13px;margin-bottom:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--dim);margin:10px 0 6px}
+label:first-child{margin-top:0}
+textarea{width:100%;min-height:120px;background:#0b0d11;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px;font:12px/1.5 ui-monospace,Menlo,monospace;resize:vertical}
+input,select{width:100%;background:#0b0d11;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:15px}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+button{width:100%;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:600;color:#fff;background:var(--acc);margin-top:10px}
+button.ghost{background:#222836;color:var(--txt)}
+button:disabled{opacity:.45}
+.out{font:12px/1.6 ui-monospace,Menlo,monospace;color:var(--dim);word-break:break-all;white-space:pre-wrap;max-height:220px;overflow:auto}
+.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;background:#1d2534;color:var(--dim);margin-right:6px}
+ul{margin:6px 0 0;padding-left:18px;color:var(--dim);font-size:13px}
+</style>
+</head>
+<body>
+<h1>摩托路线 → 高德途经点</h1>
+<div class="sub">把摩托路线钉进高德驾车导航，再投到 CarPlay。仅对高德有效。</div>
+
+<div class="card">
+  <label>路线数据（GPX 内容，或每行一个「纬度,经度」）</label>
+  <textarea id="src" placeholder="&lt;trkpt lat=&quot;29.5630&quot; lon=&quot;106.5507&quot;/&gt; ...
+或
+29.5630,106.5507
+29.7200,106.6300"></textarea>
+  <label>数据坐标系</label>
+  <select id="cs">
+    <option value="wgs">WGS-84（GPX / OSM / BRouter / Kurviger 导出）</option>
+    <option value="gcj">GCJ-02（高德里复制的坐标）</option>
+  </select>
+  <div class="row">
+    <div>
+      <label>途经点数量</label>
+      <input id="cnt" type="number" min="2" max="16" value="9" inputmode="numeric">
+    </div>
+    <div>
+      <label>起点</label>
+      <select id="startmode">
+        <option value="here">用当前位置</option>
+        <option value="route">用路线起点</option>
+      </select>
+    </div>
+  </div>
+  <label>起点名称（可选）</label>
+  <input id="sname" placeholder="留空则显示为当前位置">
+  <label>终点名称（可选）</label>
+  <input id="dname" placeholder="留空则显示为终点">
+</div>
+
+<div class="card">
+  <button id="go">生成高德路线</button>
+  <button id="open" class="ghost" disabled>用高德打开</button>
+  <button id="copy" class="ghost" disabled>复制链接</button>
+  <div style="margin-top:12px" class="out" id="log">等待生成…</div>
+</div>
+
+<div class="card">
+  <div><span class="badge">用法</span><span class="badge">注意</span></div>
+  <ul>
+    <li>途经点太多高德会忽略或重算，建议 8–12 个。</li>
+    <li>高速口、匝道、禁摩边界前后要密，长直路段可以稀。</li>
+    <li>手机端点“用高德打开”，进入的是<b>驾车</b>导航，但路线按你钉的点走。</li>
+    <li>导航开始后连 CarPlay，车机会跟随同一路线（需实机确认一次）。</li>
+    <li>百度、腾讯地图的 URL 不支持途经点，此工具只对高德有效。</li>
+  </ul>
+</div>
+
+<script>
+// WGS-84 -> GCJ-02
+const PI=Math.PI, A=6378245.0, EE=0.00669342162296594323;
+function outOfChina(lat,lon){return lon<72.004||lon>137.8347||lat<0.8293||lat>55.8378}
+function tLat(x,y){let r=-100+2*x+3*y+0.2*y*y+0.1*x*y+0.2*Math.sqrt(Math.abs(x));
+  r+=(20*Math.sin(6*x*PI)+20*Math.sin(2*x*PI))*2/3;
+  r+=(20*Math.sin(y*PI)+40*Math.sin(y/3*PI))*2/3;
+  r+=(160*Math.sin(y/12*PI)+320*Math.sin(y*PI/30))*2/3;return r}
+function tLon(x,y){let r=300+x+2*y+0.1*x*x+0.1*x*y+0.1*Math.sqrt(Math.abs(x));
+  r+=(20*Math.sin(6*x*PI)+20*Math.sin(2*x*PI))*2/3;
+  r+=(20*Math.sin(x*PI)+40*Math.sin(x/3*PI))*2/3;
+  r+=(150*Math.sin(x/12*PI)+300*Math.sin(x/30*PI))*2/3;return r}
+function wgs2gcj(lat,lon){
+  if(outOfChina(lat,lon))return[lat,lon];
+  let dLat=tLat(lon-105,lat-35), dLon=tLon(lon-105,lat-35);
+  const radLat=lat/180*PI; let magic=Math.sin(radLat); magic=1-EE*magic*magic;
+  const sq=Math.sqrt(magic);
+  dLat=(dLat*180)/((A*(1-EE))/(magic*sq)*PI);
+  dLon=(dLon*180)/(A/sq*Math.cos(radLat)*PI);
+  return[lat+dLat,lon+dLon];
+}
+function hav(a,b){
+  const R=6371000, dLat=(b[0]-a[0])*PI/180, dLon=(b[1]-a[1])*PI/180;
+  const s=Math.sin(dLat/2)**2+Math.cos(a[0]*PI/180)*Math.cos(b[0]*PI/180)*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(s));
+}
+function parse(text){
+  const pts=[];
+  const gpx=[...text.matchAll(/<(?:trkpt|rtept|wpt)\b[^>]*lat="([-\d.]+)"[^>]*lon="([-\d.]+)"/g)];
+  if(gpx.length){for(const m of gpx)pts.push([parseFloat(m[1]),parseFloat(m[2])]);return pts}
+  for(const line of text.split(/\r?\n/)){
+    const m=line.match(/(-?\d{1,3}\.\d{4,})\s*[,;\s]\s*(-?\d{1,3}\.\d{4,})/);
+    if(!m)continue;
+    let a=parseFloat(m[1]), b=parseFloat(m[2]);
+    // 自动判断：中国境内纬度 18~54，经度 73~136
+    let lat,lon;
+    if(a>=73&&a<=136&&b>=18&&b<=54){lon=a;lat=b;} else {lat=a;lon=b;}
+    pts.push([lat,lon]);
+  }
+  return pts;
+}
+function thin(pts,n){
+  if(pts.length<=n)return pts;
+  const cum=[0];
+  for(let i=1;i<pts.length;i++)cum.push(cum[i-1]+hav(pts[i-1],pts[i]));
+  const total=cum[cum.length-1], step=total/(n-1);
+  const out=[pts[0]]; let target=step, i=1;
+  while(out.length<n-1&&i<pts.length-1){
+    while(i<pts.length-1&&cum[i]<target)i++;
+    const prev=pts[i-1], cur=pts[i];
+    // 线性插值到目标距离，避免点位漂到别的路上
+    const seg=cum[i]-cum[i-1]||1, f=Math.min(1,Math.max(0,(target-cum[i-1])/seg));
+    out.push([prev[0]+(cur[0]-prev[0])*f, prev[1]+(cur[1]-prev[1])*f]);
+    target+=step;
+  }
+  out.push(pts[pts.length-1]);
+  return out;
+}
+function buildUrl(vias,useHere,sname,dname){
+  const first=vias[0], last=vias[vias.length-1];
+  const mid=vias.slice(1,-1);
+  const p=new URLSearchParams();
+  p.set('sourceApplication','MotoWaypoints');
+  if(useHere){ /* 起点留空 = 当前位置 */ }
+  else { p.set('slat',first[0].toFixed(6)); p.set('slon',first[1].toFixed(6)); p.set('sname',sname||'起点'); }
+  p.set('dlat',last[0].toFixed(6)); p.set('dlon',last[1].toFixed(6));
+  p.set('dname',dname||'终点'); p.set('dev','0'); p.set('t','0');
+  if(mid.length){
+    p.set('vian',String(mid.length));
+    p.set('vialats',mid.map(v=>v[0].toFixed(6)).join('|'));
+    p.set('vialons',mid.map(v=>v[1].toFixed(6)).join('|'));
+    p.set('vianames',mid.map((v,i)=>'途经'+(i+1)).join('|'));
+  }
+  return 'iosamap://path?'+p.toString();
+}
+const $=id=>document.getElementById(id);
+let lastUrl='';
+$('go').onclick=()=>{
+  const log=$('log');
+  try{
+    let pts=parse($('src').value.trim());
+    if(pts.length<2){log.textContent='没解析到足够的点。请粘贴 GPX 内容，或每行一个「纬度,经度」。';return}
+    if($('cs').value==='wgs')pts=pts.map(p=>wgs2gcj(p[0],p[1]));
+    const n=Math.max(2,Math.min(16,parseInt($('cnt').value)||9));
+    const th=thin(pts,n);
+    let len=0; for(let i=1;i<th.length;i++)len+=hav(th[i-1],th[i]);
+    lastUrl=buildUrl(th,$('startmode').value==='here',$('sname').value.trim(),$('dname').value.trim());
+    const list=th.map((p,i)=>`${i===0?'起':i===th.length-1?'终':'途'+i}  ${p[0].toFixed(5)}, ${p[1].toFixed(5)}`).join('\n');
+    log.textContent=`原始点 ${pts.length} 个 → 途经点 ${th.length} 个（直线距离约 ${(len/1000).toFixed(1)} km）\n\n${list}\n\n链接长度 ${lastUrl.length} 字符`;
+    $('open').disabled=false; $('copy').disabled=false;
+  }catch(e){log.textContent='出错：'+e.message}
+};
+$('open').onclick=()=>{ if(lastUrl) location.href=lastUrl; };
+$('copy').onclick=async()=>{ if(!lastUrl)return;
+  try{await navigator.clipboard.writeText(lastUrl);$('log').textContent='已复制。\n\n'+lastUrl}
+  catch(e){$('log').textContent=lastUrl}
+};
+</script>
+</body>
+</html>
